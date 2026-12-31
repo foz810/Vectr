@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#161b22" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>VectorCraft Studio — ستوديو الشعارات الفيكتور</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-group">
+        <button id="btn-projects" class="btn btn-brand" title="مشاريعي">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+          <span id="project-title-display" class="project-name">مشروع شعار جديد</span>
+        </button>
+        <span id="save-status" class="save-badge">محفوظ</span>
+      </div>
+
+      <div class="topbar-group">
+        <button id="btn-undo" class="btn btn-icon" title="تراجع" disabled>
+          <svg viewBox="0 0 24 24" class="ic"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+        </button>
+        <button id="btn-redo" class="btn btn-icon" title="إعادة" disabled>
+          <svg viewBox="0 0 24 24" class="ic"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+        </button>
+        <div class="divider-v"></div>
+        <button id="btn-magnet" class="btn btn-toggle active" title="المغناطيس والمحاذاة الذكية">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M6 15V6a6 6 0 0 1 12 0v9"/><path d="M6 15h4v-5a2 2 0 0 1 4 0v5h4"/><path d="M6 12h4M14 12h4"/></svg>
+          <span class="hide-sm">مغناطيس</span>
+        </button>
+        <button id="btn-grid" class="btn btn-toggle active" title="إظهار/إخفاء الشبكة">
+          <svg viewBox="0 0 24 24" class="ic"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+        </button>
+      </div>
+
+      <div class="topbar-group">
+        <button id="btn-ref-panel" class="btn" title="الصورة المرجعية">
+          <svg viewBox="0 0 24 24" class="ic"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          <span class="hide-md">صورة مرجعية</span>
+        </button>
+        <button id="btn-layers-panel" class="btn" title="الطبقات">
+          <svg viewBox="0 0 24 24" class="ic"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>
+          <span class="hide-md">الطبقات</span>
+        </button>
+        <button id="btn-import-svg" class="btn" title="استيراد ملف SVG">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span class="hide-sm">استيراد SVG</span>
+        </button>
+        <input type="file" id="input-import-svg" accept=".svg,image/svg+xml" hidden />
+        <button id="btn-demo" class="btn btn-ghost" title="مثال جاهز للتجربة">مثال</button>
+        <button id="btn-export-modal" class="btn btn-primary" title="تصدير وحفظ">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>تصدير</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="workspace" class="workspace">
+      <svg id="canvas-svg" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="grid-small" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#e2e8f0" stroke-width="0.7" />
+          </pattern>
+          <pattern id="grid-major" width="100" height="100" patternUnits="userSpaceOnUse">
+            <rect width="100" height="100" fill="url(#grid-small)" />
+            <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#cbd5e1" stroke-width="1.2" />
+          </pattern>
+          <filter id="artboard-shadow" x="-5%" y="-5%" width="110%" height="110%">
+            <feDropShadow dx="0" dy="8" stdDeviation="16" flood-color="#000000" flood-opacity="0.45" />
+          </filter>
+          <clipPath id="artboard-clip">
+            <rect x="0" y="0" width="1000" height="1000" />
+          </clipPath>
+        </defs>
+
+        <g id="viewport-group">
+          <rect id="artboard-bg" x="0" y="0" width="1000" height="1000" fill="#ffffff" filter="url(#artboard-shadow)" />
+          <rect id="artboard-grid" x="0" y="0" width="1000" height="1000" fill="url(#grid-major)" pointer-events="none" />
+          <g id="ref-image-layer" clip-path="url(#artboard-clip)"></g>
+          <g id="shapes-layer"></g>
+          <g id="builder-overlay-layer" pointer-events="none"></g>
+          <g id="snap-guides-layer" pointer-events="none"></g>
+          <g id="interaction-layer"></g>
+        </g>
+      </svg>
+
+      <aside class="tool-rail" aria-label="أدوات التصميم">
+        <button class="tool-btn active" data-tool="select" title="تحديد وتحريك وتدوير">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M4 3l7.5 18 2.7-7.3L21 11 4 3z"/></svg>
+          <span>تحديد</span>
+        </button>
+        <button class="tool-btn" data-tool="builder" title="بناء الأشكال وتلوين ومسح الفراغات">
+          <svg viewBox="0 0 24 24" class="ic"><circle cx="9.5" cy="9.5" r="5.5"/><circle cx="14.5" cy="14.5" r="5.5"/></svg>
+          <span>بناء</span>
+        </button>
+        <button class="tool-btn" data-tool="shapes" title="إدراج أشكال هندسية">
+          <svg viewBox="0 0 24 24" class="ic"><rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="16.5" cy="16.5" r="4.5"/><path d="M16.5 3l4.5 8h-9z"/></svg>
+          <span>أشكال</span>
+        </button>
+        <button class="tool-btn" data-tool="curve" title="تعديل الانحناءات والنقاط">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M4 18C4 10 20 14 20 6"/><circle cx="4" cy="18" r="2.2"/><circle cx="20" cy="6" r="2.2"/><circle cx="12" cy="12" r="2"/></svg>
+          <span>انحناء</span>
+        </button>
+        <button class="tool-btn" data-tool="pen" title="أداة القلم الحر بالفيكتور">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg>
+          <span>قلم</span>
+        </button>
+        <button class="tool-btn" data-tool="pan" title="تحريك اللوحة">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-6.5-3.4L3 14.5a2 2 0 0 1 3-2.5L6 13"/></svg>
+          <span>تحريك</span>
+        </button>
+      </aside>
+
+      <aside id="side-drawer" class="side-drawer hidden">
+        <div class="drawer-header">
+          <div class="drawer-tabs">
+            <button id="tab-layers" class="drawer-tab active">الطبقات</button>
+            <button id="tab-ref" class="drawer-tab">صورة مرجعية</button>
+          </div>
+          <button id="btn-close-drawer" class="btn-close" title="إغلاق">✕</button>
+        </div>
+
+        <div id="panel-layers" class="drawer-body">
+          <div class="drawer-subbar">
+            <span id="layers-count" class="muted">0 عنصر</span>
+            <button id="btn-clear-all-shapes" class="btn btn-danger-ghost btn-xs">مسح الكل</button>
+          </div>
+          <div id="layers-list" class="layers-list"></div>
+        </div>
+
+        <div id="panel-ref" class="drawer-body hidden">
+          <button id="btn-upload-ref" class="btn btn-primary btn-block">رفع / تغيير صورة مرجعية</button>
+          <input type="file" id="input-ref-image" accept="image/*" hidden />
+
+          <div id="ref-controls" class="ref-controls hidden">
+            <div class="control-row">
+              <label>الشفافية <span id="ref-opacity-val">45%</span></label>
+              <input type="range" id="ref-opacity" min="5" max="100" value="45" />
+            </div>
+            <div class="control-row">
+              <label>الحجم <span id="ref-scale-val">100%</span></label>
+              <input type="range" id="ref-scale" min="10" max="350" value="100" />
+            </div>
+            <button id="btn-ref-move" class="btn btn-block">تحريك الصورة على اللوحة</button>
+            <div class="btn-row">
+              <button id="btn-ref-lock" class="btn flex-1">مفتوحة</button>
+              <button id="btn-ref-hide" class="btn flex-1">إخفاء</button>
+            </div>
+            <button id="btn-ref-remove" class="btn btn-danger-ghost btn-block">إزالة الصورة المرجعية</button>
+          </div>
+          <p id="ref-empty-hint" class="muted center-hint">أضف سكتش أو صورة للرسم فوقها كطبقة مرجعية.</p>
+        </div>
+      </aside>
+
+      <div id="context-dock" class="context-dock">
+        <div id="ctx-select" class="ctx-group">
+          <span id="select-info" class="ctx-label">اضغط على شكل لتحديده</span>
+          <div id="select-actions" class="ctx-sub hidden">
+            <input type="color" id="sel-color-picker" class="color-input" title="لون التعبئة" value="#2563eb" />
+            <button id="btn-sel-mode" class="btn btn-xs">تحويل لخط بناء</button>
+            <button id="btn-sel-dup" class="btn btn-xs">تكرار</button>
+            <button id="btn-sel-fliph" class="btn btn-xs" title="قلب أفقي">⇄</button>
+            <button id="btn-sel-flipv" class="btn btn-xs" title="قلب عمودي">⇅</button>
+            <button id="btn-sel-del" class="btn btn-danger-ghost btn-xs">حذف</button>
+          </div>
+        </div>
+
+        <div id="ctx-builder" class="ctx-group hidden">
+          <div class="seg-control">
+            <button class="seg-btn active" data-bmode="merge">🎨 دمج وتلوين</button>
+            <button class="seg-btn" data-bmode="erase">🗑️ مسح مساحة</button>
+            <button class="seg-btn" data-bmode="trim">✂️ قص خط</button>
+          </div>
+          <div id="builder-palette" class="swatch-row">
+            <button class="swatch active" data-color="#111827" style="background:#111827"></button>
+            <button class="swatch" data-color="#2563eb" style="background:#2563eb"></button>
+            <button class="swatch" data-color="#06b6d4" style="background:#06b6d4"></button>
+            <button class="swatch" data-color="#ef4444" style="background:#ef4444"></button>
+            <button class="swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
+            <button class="swatch" data-color="#10b981" style="background:#10b981"></button>
+            <button class="swatch" data-color="#ffffff" style="background:#ffffff"></button>
+            <input type="color" id="builder-custom-color" class="color-input" value="#111827" title="لون مخصص" />
+          </div>
+          <button id="btn-clear-guides" class="btn btn-xs btn-amber">✨ مسح الخطوط الزائدة</button>
+        </div>
+
+        <div id="ctx-shapes" class="ctx-group hidden">
+          <div class="seg-control">
+            <button class="seg-btn active" data-shape="circle">دائرة</button>
+            <button class="seg-btn" data-shape="rect">مستطيل</button>
+            <button class="seg-btn" data-shape="ellipse">بيضوي</button>
+            <button class="seg-btn" data-shape="triangle">مثلث</button>
+            <button class="seg-btn" data-shape="polygon">مضلع</button>
+            <button class="seg-btn" data-shape="star">نجمة</button>
+            <button class="seg-btn" data-shape="line">خط</button>
+          </div>
+          <div class="divider-v"></div>
+          <button id="btn-shape-style" class="btn btn-xs active" data-style="construction">خط بناء</button>
+          <button id="btn-shape-ratio" class="btn btn-xs" title="تثبيت النسبة 1:1">1:1</button>
+          <button id="btn-shape-center" class="btn btn-xs" title="الرسم من المركز">من المركز</button>
+        </div>
+
+        <div id="ctx-curve" class="ctx-group hidden">
+          <span class="ctx-label">اسحب أي خط لثنيه • ضغطتين لإضافة نقطة</span>
+          <button id="btn-node-smooth" class="btn btn-xs">ناعم / زاوية</button>
+          <button id="btn-node-del" class="btn btn-danger-ghost btn-xs">حذف النقطة</button>
+        </div>
+
+        <div id="ctx-pen" class="ctx-group hidden">
+          <span class="ctx-label">اضغط لنقطة زاوية • اسحب لمنحنى</span>
+          <button id="btn-pen-close" class="btn btn-primary btn-xs">إغلاق المسار</button>
+          <button id="btn-pen-finish" class="btn btn-xs">إنهاء مفتوح</button>
+          <button id="btn-pen-cancel" class="btn btn-danger-ghost btn-xs">إلغاء</button>
+        </div>
+
+        <div id="ctx-pan" class="ctx-group hidden">
+          <span class="ctx-label">اسحب لتحريك اللوحة • استخدم إصبعين للتكبير في أي أداة</span>
+        </div>
+      </div>
+
+      <div class="zoom-hud">
+        <button id="btn-zoom-out" class="zoom-btn" title="تصغير">−</button>
+        <span id="zoom-label">100%</span>
+        <button id="btn-zoom-in" class="zoom-btn" title="تكبير">+</button>
+        <button id="btn-zoom-reset" class="zoom-btn zoom-reset" title="توسيط اللوحة">توسيط</button>
+      </div>
+    </main>
+
+    <div id="modal-projects" class="modal hidden">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h2>مشاريعي المحفوظة</h2>
+          <button class="btn-close" data-close-modal="modal-projects">✕</button>
+        </div>
+        <div class="modal-toolbar">
+          <button id="btn-new-project" class="btn btn-primary">+ مشروع جديد</button>
+          <button id="btn-import-backup" class="btn">استيراد نسخة احتياطية (.vfproj.json)</button>
+          <input type="file" id="input-import-backup" accept=".json,.vfproj.json" hidden />
+        </div>
+        <div id="projects-grid" class="projects-grid"></div>
+      </div>
+    </div>
+
+    <div id="modal-export" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>تصدير الشعار والمشروع</h2>
+          <button class="btn-close" data-close-modal="modal-export">✕</button>
+        </div>
+        <div class="modal-body-stack">
+          <label class="check-row">
+            <input type="checkbox" id="export-include-guides" />
+            <span>تضمين خطوط البناء المفرغة في التصدير</span>
+          </label>
+          <button id="btn-export-svg" class="btn btn-primary btn-block">تصدير فيكتور نقي (SVG)</button>
+          <button id="btn-export-png-trans" class="btn btn-block">تصدير صورة PNG شفافة (2048px)</button>
+          <button id="btn-export-png-white" class="btn btn-block">تصدير صورة PNG بخلفية بيضاء (2048px)</button>
+          <div class="divider-h"></div>
+          <button id="btn-export-backup" class="btn btn-ghost btn-block">حفظ نسخة احتياطية للمشروع (.vfproj.json)</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="./storage.js"></script>
+  <script src="./geometry.js"></script>
+  <script src="./builder.js"></script>
+  <script src="./app.js"></script>
+
+  <script>
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
