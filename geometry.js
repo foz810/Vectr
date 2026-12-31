@@ -669,13 +669,15 @@
     const nextIdx = (segIdx + 1) % nodes.length;
     const n0 = nodes[segIdx];
     const n1 = nodes[nextIdx];
-    const split = splitCubic(
-      { x: n0.x, y: n0.y },
-      { x: n0.outX, y: n0.outY },
-      { x: n1.inX, y: n1.inY },
-      { x: n1.x, y: n1.y },
-      clamp(t, 0.05, 0.95)
-    );
+    const p0 = { x: n0.x, y: n0.y };
+    let p1 = { x: n0.outX, y: n0.outY };
+    let p2 = { x: n1.inX, y: n1.inY };
+    const p3 = { x: n1.x, y: n1.y };
+    if (isSegmentStraight(p0, p1, p2, p3, 0.05)) {
+      p1 = { x: p0.x + (p3.x - p0.x) / 3, y: p0.y + (p3.y - p0.y) / 3 };
+      p2 = { x: p0.x + (2 * (p3.x - p0.x)) / 3, y: p0.y + (2 * (p3.y - p0.y)) / 3 };
+    }
+    const split = splitCubic(p0, p1, p2, p3, clamp(t, 0.05, 0.95));
     n0.outX = split.left[1].x;
     n0.outY = split.left[1].y;
     n1.inX = split.right[2].x;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vectorcraft-studio-v1';
+const CACHE_NAME = 'vectorcraft-studio-v2';
 const ASSETS = [
   './',
   './index.html',
