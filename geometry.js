@@ -379,7 +379,7 @@
 
   // -------------------- Hit Testing & Point-in-Shape --------------------
 
-  function sampleSubpathPoly(sp, minSteps = 10) {
+  function sampleSubpathPoly(sp, minSteps = 18) {
     const nodes = sp && sp.nodes ? sp.nodes : [];
     if (nodes.length < 2) return [];
     const pts = [];
@@ -387,13 +387,14 @@
     for (let i = 0; i < count; i++) {
       const n0 = nodes[i];
       const n1 = nodes[(i + 1) % nodes.length];
-      const segPts = sampleCubic(
-        { x: n0.x, y: n0.y },
-        { x: n0.outX, y: n0.outY },
-        { x: n1.inX, y: n1.inY },
-        { x: n1.x, y: n1.y },
-        isSegmentStraight({ x: n0.x, y: n0.y }, { x: n0.outX, y: n0.outY }, { x: n1.inX, y: n1.inY }, { x: n1.x, y: n1.y }, 0.08) ? 1 : minSteps
-      );
+      const p0 = { x: n0.x, y: n0.y };
+      const p1 = { x: n0.outX, y: n0.outY };
+      const p2 = { x: n1.inX, y: n1.inY };
+      const p3 = { x: n1.x, y: n1.y };
+      const steps = isSegmentStraight(p0, p1, p2, p3, 0.08)
+        ? 1
+        : Math.max(minSteps, Math.min(40, Math.ceil(cubicApproxLength(p0, p1, p2, p3, 6) / 10)));
+      const segPts = sampleCubic(p0, p1, p2, p3, steps);
       for (let k = 0; k < segPts.length - 1; k++) {
         pts.push(segPts[k]);
       }
