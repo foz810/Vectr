@@ -177,10 +177,10 @@
   }
 
   function sampleCubic(p0, p1, p2, p3, steps) {
-    if (isSegmentStraight(p0, p1, p2, p3, 0.08)) {
+    if (isSegmentStraight(p0, p1, p2, p3, 0.05)) {
       return [{ x: p0.x, y: p0.y }, { x: p3.x, y: p3.y }];
     }
-    const n = steps || Math.max(8, Math.min(32, Math.ceil(cubicApproxLength(p0, p1, p2, p3, 6) / 14)));
+    const n = steps || Math.max(16, Math.min(48, Math.ceil(cubicApproxLength(p0, p1, p2, p3, 6) / 6)));
     const pts = [];
     for (let i = 0; i <= n; i++) {
       pts.push(evalCubic(p0, p1, p2, p3, i / n));
@@ -379,7 +379,7 @@
 
   // -------------------- Hit Testing & Point-in-Shape --------------------
 
-  function sampleSubpathPoly(sp, minSteps = 18) {
+  function sampleSubpathPoly(sp, minSteps = 16) {
     const nodes = sp && sp.nodes ? sp.nodes : [];
     if (nodes.length < 2) return [];
     const pts = [];
@@ -391,9 +391,9 @@
       const p1 = { x: n0.outX, y: n0.outY };
       const p2 = { x: n1.inX, y: n1.inY };
       const p3 = { x: n1.x, y: n1.y };
-      const steps = isSegmentStraight(p0, p1, p2, p3, 0.08)
+      const steps = isSegmentStraight(p0, p1, p2, p3, 0.05)
         ? 1
-        : Math.max(minSteps, Math.min(40, Math.ceil(cubicApproxLength(p0, p1, p2, p3, 6) / 10)));
+        : Math.max(minSteps, Math.min(48, Math.ceil(cubicApproxLength(p0, p1, p2, p3, 6) / 6)));
       const segPts = sampleCubic(p0, p1, p2, p3, steps);
       for (let k = 0; k < segPts.length - 1; k++) {
         pts.push(segPts[k]);
@@ -429,7 +429,7 @@
     let inside = false;
     for (const sp of (shape.subpaths || [])) {
       if (!sp.closed || !sp.nodes || sp.nodes.length < 2) continue;
-      const poly = sampleSubpathPoly(sp, 14);
+      const poly = sampleSubpathPoly(sp, 16);
       if (pointInPolygon(pt, poly)) {
         inside = !inside; // evenodd rule natively handles holes!
       }
@@ -1041,19 +1041,64 @@
     return out;
   }
 
+  function makeRoundedRectSubpath(x, y, w, h, rxIn, ryIn) {
+    const rx = Math.min(w * 0.5, Math.max(0, rxIn || 0));
+    const ry = Math.min(h * 0.5, Math.max(0, ryIn !== undefined && !isNaN(ryIn) ? ryIn : rx));
+    if (rx < 0.01 && ry < 0.01) return makeRectSubpath(x, y, x + w, y + h);
+    const kx = rx * KAPPA;
+    const ky = ry * KAPPA;
+    const x2 = x + w, y2 = y + h;
+    return {
+      closed: true,
+      nodes: [
+        createNode(x + rx, y, x + rx - kx, y, x + rx, y, false),
+        createNode(x2 - rx, y, x2 - rx, y, x2 - rx + kx, y, false),
+        createNode(x2, y + ry, x2, y + ry - ky, x2, y + ry, false),
+        createNode(x2, y2 - ry, x2, y2 - ry, x2, y2 - ry + ky, false),
+        createNode(x2 - rx, y2, x2 - rx + kx, y2, x2 - rx, y2, false),
+        createNode(x + rx, y2, x + rx, y2, x + rx - kx, y2, false),
+        createNode(x, y2 - ry, x, y2 - ry + ky, x, y2 - ry, false),
+        createNode(x, y + ry, x, y + ry, x, y + ry - ky, false)
+      ]
+    };
+  }
+
   function parsePathD(dStr) {
     const subpaths = [];
-    const tokens = (dStr || '').match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g);
-    if (!tokens) return subpaths;
+    const src = String(dStr || '');
+    const len = src.length;
+    let pos = 0;
 
-    let idx = 0;
+    const skipWS = () => {
+      while (pos < len && (src[pos] === ' ' || src[pos] === '\t' || src[pos] === '\n' || src[pos] === '\r' || src[pos] === ',')) {
+        pos++;
+      }
+    };
+    const isLetter = (ch) => (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+    const readNumber = () => {
+      skipWS();
+      if (pos >= len) return NaN;
+      const slice = src.slice(pos);
+      const m = slice.match(/^[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/);
+      if (!m) return NaN;
+      pos += m[0].length;
+      return parseFloat(m[0]);
+    };
+    const readFlag = () => {
+      skipWS();
+      if (pos >= len) return NaN;
+      const ch = src[pos];
+      if (ch === '0' || ch === '1') {
+        pos++;
+        return ch === '1' ? 1 : 0;
+      }
+      return NaN;
+    };
+
     let cmd = '';
     let cx = 0, cy = 0, sx = 0, sy = 0;
     let lastC2 = null, lastQ1 = null;
     let curSP = null;
-
-    const nextNum = () => parseFloat(tokens[idx++]);
-    const isCmd = (t) => /^[a-zA-Z]$/.test(t);
 
     const pushCubic = (p1, p2, p3) => {
       if (!curSP) {
@@ -1068,16 +1113,20 @@
       cy = p3.y;
     };
 
-    while (idx < tokens.length) {
-      if (isCmd(tokens[idx])) {
-        cmd = tokens[idx++];
+    while (pos < len) {
+      skipWS();
+      if (pos >= len) break;
+      if (isLetter(src[pos])) {
+        cmd = src[pos++];
       }
       if (!cmd) break;
 
       if (cmd === 'M' || cmd === 'm') {
         const rel = cmd === 'm';
-        const x = nextNum() + (rel ? cx : 0);
-        const y = nextNum() + (rel ? cy : 0);
+        const nx = readNumber(), ny = readNumber();
+        if (isNaN(nx) || isNaN(ny)) break;
+        const x = nx + (rel ? cx : 0);
+        const y = ny + (rel ? cy : 0);
         cx = sx = x;
         cy = sy = y;
         curSP = { closed: false, nodes: [createNode(x, y)] };
@@ -1086,41 +1135,53 @@
         cmd = rel ? 'l' : 'L';
       } else if (cmd === 'L' || cmd === 'l') {
         const rel = cmd === 'l';
-        const x = nextNum() + (rel ? cx : 0);
-        const y = nextNum() + (rel ? cy : 0);
+        const nx = readNumber(), ny = readNumber();
+        if (isNaN(nx) || isNaN(ny)) break;
+        const x = nx + (rel ? cx : 0);
+        const y = ny + (rel ? cy : 0);
         pushCubic({ x: cx, y: cy }, { x, y }, { x, y });
         lastC2 = lastQ1 = null;
       } else if (cmd === 'H' || cmd === 'h') {
         const rel = cmd === 'h';
-        const x = nextNum() + (rel ? cx : 0);
+        const nx = readNumber();
+        if (isNaN(nx)) break;
+        const x = nx + (rel ? cx : 0);
         pushCubic({ x: cx, y: cy }, { x, y: cy }, { x, y: cy });
         lastC2 = lastQ1 = null;
       } else if (cmd === 'V' || cmd === 'v') {
         const rel = cmd === 'v';
-        const y = nextNum() + (rel ? cy : 0);
+        const ny = readNumber();
+        if (isNaN(ny)) break;
+        const y = ny + (rel ? cy : 0);
         pushCubic({ x: cx, y: cy }, { x: cx, y }, { x: cx, y });
         lastC2 = lastQ1 = null;
       } else if (cmd === 'C' || cmd === 'c') {
         const rel = cmd === 'c';
-        const x1 = nextNum() + (rel ? cx : 0), y1 = nextNum() + (rel ? cy : 0);
-        const x2 = nextNum() + (rel ? cx : 0), y2 = nextNum() + (rel ? cy : 0);
-        const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+        const a1 = readNumber(), b1 = readNumber(), a2 = readNumber(), b2 = readNumber(), ax = readNumber(), ay = readNumber();
+        if (isNaN(a1) || isNaN(b1) || isNaN(a2) || isNaN(b2) || isNaN(ax) || isNaN(ay)) break;
+        const x1 = a1 + (rel ? cx : 0), y1 = b1 + (rel ? cy : 0);
+        const x2 = a2 + (rel ? cx : 0), y2 = b2 + (rel ? cy : 0);
+        const x = ax + (rel ? cx : 0), y = ay + (rel ? cy : 0);
         pushCubic({ x: x1, y: y1 }, { x: x2, y: y2 }, { x, y });
         lastC2 = { x: x2, y: y2 };
         lastQ1 = null;
       } else if (cmd === 'S' || cmd === 's') {
         const rel = cmd === 's';
+        const a2 = readNumber(), b2 = readNumber(), ax = readNumber(), ay = readNumber();
+        if (isNaN(a2) || isNaN(b2) || isNaN(ax) || isNaN(ay)) break;
         const x1 = lastC2 ? 2 * cx - lastC2.x : cx;
         const y1 = lastC2 ? 2 * cy - lastC2.y : cy;
-        const x2 = nextNum() + (rel ? cx : 0), y2 = nextNum() + (rel ? cy : 0);
-        const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+        const x2 = a2 + (rel ? cx : 0), y2 = b2 + (rel ? cy : 0);
+        const x = ax + (rel ? cx : 0), y = ay + (rel ? cy : 0);
         pushCubic({ x: x1, y: y1 }, { x: x2, y: y2 }, { x, y });
         lastC2 = { x: x2, y: y2 };
         lastQ1 = null;
       } else if (cmd === 'Q' || cmd === 'q') {
         const rel = cmd === 'q';
-        const qx = nextNum() + (rel ? cx : 0), qy = nextNum() + (rel ? cy : 0);
-        const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+        const aq = readNumber(), bq = readNumber(), ax = readNumber(), ay = readNumber();
+        if (isNaN(aq) || isNaN(bq) || isNaN(ax) || isNaN(ay)) break;
+        const qx = aq + (rel ? cx : 0), qy = bq + (rel ? cy : 0);
+        const x = ax + (rel ? cx : 0), y = ay + (rel ? cy : 0);
         const c1 = { x: cx + (2 / 3) * (qx - cx), y: cy + (2 / 3) * (qy - cy) };
         const c2 = { x: x + (2 / 3) * (qx - x), y: y + (2 / 3) * (qy - y) };
         pushCubic(c1, c2, { x, y });
@@ -1128,9 +1189,11 @@
         lastC2 = null;
       } else if (cmd === 'T' || cmd === 't') {
         const rel = cmd === 't';
+        const ax = readNumber(), ay = readNumber();
+        if (isNaN(ax) || isNaN(ay)) break;
         const qx = lastQ1 ? 2 * cx - lastQ1.x : cx;
         const qy = lastQ1 ? 2 * cy - lastQ1.y : cy;
-        const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+        const x = ax + (rel ? cx : 0), y = ay + (rel ? cy : 0);
         const c1 = { x: cx + (2 / 3) * (qx - cx), y: cy + (2 / 3) * (qy - cy) };
         const c2 = { x: x + (2 / 3) * (qx - x), y: y + (2 / 3) * (qy - y) };
         pushCubic(c1, c2, { x, y });
@@ -1138,9 +1201,11 @@
         lastC2 = null;
       } else if (cmd === 'A' || cmd === 'a') {
         const rel = cmd === 'a';
-        const rx = nextNum(), ry = nextNum(), rot = nextNum();
-        const laf = nextNum(), sf = nextNum();
-        const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+        const rx = readNumber(), ry = readNumber(), rot = readNumber();
+        const laf = readFlag(), sf = readFlag();
+        const ax = readNumber(), ay = readNumber();
+        if (isNaN(rx) || isNaN(ry) || isNaN(rot) || isNaN(laf) || isNaN(sf) || isNaN(ax) || isNaN(ay)) break;
+        const x = ax + (rel ? cx : 0), y = ay + (rel ? cy : 0);
         const cubics = arcToCubics(cx, cy, rx, ry, rot, laf, sf, x, y);
         for (const c of cubics) pushCubic(c[0], c[1], c[2]);
         lastC2 = lastQ1 = null;
@@ -1161,7 +1226,7 @@
         lastC2 = lastQ1 = null;
         cmd = '';
       } else {
-        idx++;
+        pos++;
       }
     }
 
@@ -1185,7 +1250,8 @@
 
     const walk = (el, parentMat, parentFill, parentStroke) => {
       const tag = (el.tagName || '').toLowerCase();
-      if (tag === 'defs' || tag === 'clippath' || tag === 'mask' || tag === 'style' || tag === 'title') return;
+      if (tag === 'defs' || tag === 'clippath' || tag === 'mask' || tag === 'style' || tag === 'title' || tag === 'metadata') return;
+      if (getStyleAttr(el, 'display') === 'none' || getStyleAttr(el, 'visibility') === 'hidden' || getStyleAttr(el, 'opacity') === '0') return;
 
       const localMat = mulMat(parentMat, parseTransformAttr(el.getAttribute('transform')));
       const fill = getStyleAttr(el, 'fill') || parentFill;
@@ -1199,7 +1265,9 @@
         const y = parseFloat(el.getAttribute('y')) || 0;
         const w = parseFloat(el.getAttribute('width')) || 0;
         const h = parseFloat(el.getAttribute('height')) || 0;
-        if (w > 0 && h > 0) subpaths = [makeRectSubpath(x, y, x + w, y + h)];
+        const rx = parseFloat(el.getAttribute('rx'));
+        const ry = parseFloat(el.getAttribute('ry'));
+        if (w > 0 && h > 0) subpaths = [makeRoundedRectSubpath(x, y, w, h, isNaN(rx) ? 0 : rx, isNaN(ry) ? undefined : ry)];
       } else if (tag === 'circle') {
         const cx = parseFloat(el.getAttribute('cx')) || 0;
         const cy = parseFloat(el.getAttribute('cy')) || 0;

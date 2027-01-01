@@ -233,28 +233,39 @@
     dom.btnRedo.disabled = state.historyIdx >= state.history.length - 1;
   }
 
+  async function saveCurrentProjectNow() {
+    if (!state.project) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    try {
+      state.project.data = {
+        shapes: state.shapes,
+        refImage: state.refImage,
+        settings: {
+          showGrid: state.showGrid,
+          magnetSnap: state.magnetSnap,
+          activeColor: state.activeColor
+        }
+      };
+      state.project.thumbnailSvg = G.generateThumbnailSVG(state.shapes);
+      state.project = await S.saveProject(state.project);
+      setSaveBadge('saved');
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
   function scheduleAutoSave() {
     if (!state.project) return;
     setSaveBadge('saving');
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
-      try {
-        state.project.data = {
-          shapes: state.shapes,
-          refImage: state.refImage,
-          settings: {
-            showGrid: state.showGrid,
-            magnetSnap: state.magnetSnap,
-            activeColor: state.activeColor
-          }
-        };
-        state.project.thumbnailSvg = G.generateThumbnailSVG(state.shapes);
-        state.project = await S.saveProject(state.project);
-        setSaveBadge('saved');
-      } catch (err) {
-        console.error(err);
-      }
-    }, 550);
+    saveTimer = setTimeout(() => { saveCurrentProjectNow(); }, 500);
+  }
+
+  async function flushAutoSave() {
+    if (saveTimer) {
+      await saveCurrentProjectNow();
+    }
   }
 
   function getSelectedShape() {
@@ -357,13 +368,26 @@
           if (!f || !f.pathD) continue;
           dom.builderLayer.appendChild(svgEl('path', {
             d: f.pathD,
-            fill: isErase ? 'rgba(239, 68, 68, 0.48)' : state.activeColor,
+            fill: isErase ? 'rgba(239, 68, 68, 0.52)' : state.activeColor,
             'fill-opacity': isErase ? 1 : 0.55,
             'fill-rule': 'evenodd',
             stroke: isErase ? '#ef4444' : '#38bdf8',
             'stroke-width': 2.5 * sw,
             'stroke-dasharray': `${6 * sw} ${4 * sw}`
           }));
+        }
+        if (isErase && dragAction.localPreviewPaths && dragAction.localPreviewPaths.size > 0) {
+          for (const dStr of dragAction.localPreviewPaths.values()) {
+            if (!dStr) continue;
+            dom.builderLayer.appendChild(svgEl('path', {
+              d: dStr,
+              fill: 'rgba(239, 68, 68, 0.52)',
+              'fill-rule': 'evenodd',
+              stroke: '#ef4444',
+              'stroke-width': 2.5 * sw,
+              'stroke-dasharray': `${6 * sw} ${4 * sw}`
+            }));
+          }
         }
       } else if (state.builderMode === 'trim') {
         for (const eid of dragAction.edgeIds) {
@@ -637,10 +661,13 @@
 
       const meta = document.createElement('div');
       meta.className = 'layer-meta';
-      meta.innerHTML = `
-        <div class="layer-name">${sh.name || 'شكل'}</div>
-        <div class="layer-sub">${sh.mode === 'filled' ? 'ملون' : 'خط بناء'}</div>
-      `;
+      const nameEl = document.createElement('div');
+      nameEl.className = 'layer-name';
+      nameEl.textContent = sh.name || 'شكل';
+      const subEl = document.createElement('div');
+      subEl.className = 'layer-sub';
+      subEl.textContent = sh.mode === 'filled' ? 'ملون' : 'خط بناء';
+      meta.append(nameEl, subEl);
 
       const acts = document.createElement('div');
       acts.className = 'layer-actions';
@@ -762,6 +789,12 @@
     } else if (dragAction.type === 'curve-edit' && dragAction.origShape) {
       const idx = state.shapes.findIndex((s) => s.id === dragAction.origShape.id);
       if (idx !== -1) state.shapes[idx] = dragAction.origShape;
+    } else if (dragAction.type === 'ref-move' && state.refImage) {
+      state.refImage.x = dragAction.origX;
+      state.refImage.y = dragAction.origY;
+    } else if (dragAction.type === 'pen-handle' && dragAction.addedNode && state.penDraft) {
+      state.penDraft.nodes.pop();
+      if (state.penDraft.nodes.length === 0) state.penDraft = null;
     }
     dragAction = null;
     state.activeGuides = [];
@@ -810,7 +843,7 @@
 
   function onPointerDown(e) {
     if (e.button === 2) return;
-    dom.svg.setPointerCapture(e.pointerId);
+    try { dom.svg.setPointerCapture(e.pointerId); } catch (_) {}
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointers.size >= 2) {
@@ -850,6 +883,10 @@
         type: 'builder-swipe',
         faceIds: new Set(),
         edgeIds: new Set(),
+        localTargets: new Map(),
+        localCache: new Map(),
+        localPreviewPaths: new Map(),
+        localHitPts: [],
         trail: [pt],
         tappedEmptyOnErase: false
       };
@@ -899,7 +936,8 @@
       }
       dragAction = {
         type: 'pen-handle',
-        nodeIdx: state.penDraft.nodes.length - 1
+        nodeIdx: state.penDraft.nodes.length - 1,
+        addedNode: true
       };
       renderSnapGuides();
       renderInteraction();
@@ -920,7 +958,37 @@
 
   function handleSelectDown(e, pt) {
     const sel = getSelectedShape();
-    const handleKey = e.target && e.target.getAttribute ? e.target.getAttribute('data-handle') : null;
+    let handleKey = e.target && e.target.getAttribute ? e.target.getAttribute('data-handle') : null;
+
+    if (sel && sel.visible && !handleKey) {
+      const bb = G.getShapeBBox(sel);
+      const sw = 1 / Math.max(0.25, state.viewport.scale);
+      const pad = 4 * sw;
+      const hitTol = screenTol(22);
+      const rotPt = { x: bb.cx, y: bb.minY - pad - 28 * sw };
+      if (G.dist(pt, rotPt) <= hitTol) {
+        handleKey = 'rotate';
+      } else {
+        const boxHandles = [
+          { k: 'nw', x: bb.minX - pad, y: bb.minY - pad },
+          { k: 'n',  x: bb.cx,         y: bb.minY - pad },
+          { k: 'ne', x: bb.maxX + pad, y: bb.minY - pad },
+          { k: 'e',  x: bb.maxX + pad, y: bb.cy },
+          { k: 'se', x: bb.maxX + pad, y: bb.maxY + pad },
+          { k: 's',  x: bb.cx,         y: bb.maxY + pad },
+          { k: 'sw', x: bb.minX - pad, y: bb.maxY + pad },
+          { k: 'w',  x: bb.minX - pad, y: bb.cy }
+        ];
+        let bestD = hitTol;
+        for (const h of boxHandles) {
+          const d = G.dist(pt, h);
+          if (d < bestD) {
+            bestD = d;
+            handleKey = h.k;
+          }
+        }
+      }
+    }
 
     if (sel && handleKey === 'rotate') {
       const bb = G.getShapeBBox(sel);
@@ -976,16 +1044,37 @@
     state.lastTap = { time: now, x: e.clientX, y: e.clientY };
 
     if (sel) {
-      const hType = e.target && e.target.getAttribute ? e.target.getAttribute('data-handle-type') : null;
+      let hType = e.target && e.target.getAttribute ? e.target.getAttribute('data-handle-type') : null;
+      let hSpIdx = hType ? parseInt(e.target.getAttribute('data-sp'), 10) : -1;
+      let hNodeIdx = hType ? parseInt(e.target.getAttribute('data-node'), 10) : -1;
+
+      if (!hType && state.selectedNode) {
+        const sp = sel.subpaths[state.selectedNode.spIdx];
+        const n = sp && sp.nodes[state.selectedNode.nodeIdx];
+        if (n) {
+          const hTol = screenTol(20);
+          const dIn = G.dist(pt, { x: n.inX, y: n.inY });
+          const dOut = G.dist(pt, { x: n.outX, y: n.outY });
+          const dAnchor = G.dist(pt, n);
+          if (dIn <= hTol && dIn < dAnchor && dIn <= dOut) {
+            hType = 'in';
+            hSpIdx = state.selectedNode.spIdx;
+            hNodeIdx = state.selectedNode.nodeIdx;
+          } else if (dOut <= hTol && dOut < dAnchor) {
+            hType = 'out';
+            hSpIdx = state.selectedNode.spIdx;
+            hNodeIdx = state.selectedNode.nodeIdx;
+          }
+        }
+      }
+
       if (hType === 'in' || hType === 'out') {
-        const spIdx = parseInt(e.target.getAttribute('data-sp'), 10);
-        const nodeIdx = parseInt(e.target.getAttribute('data-node'), 10);
         dragAction = {
           type: 'curve-edit',
           subType: 'handle',
           hType,
-          spIdx,
-          nodeIdx,
+          spIdx: hSpIdx,
+          nodeIdx: hNodeIdx,
           origShape: G.cloneShape(sel)
         };
         return;
@@ -1053,8 +1142,25 @@
       const f = B.hitTestFace(arr, pt);
       if (f && f.coveringShapeIds.length > 0) {
         dragAction.faceIds.add(f.id);
-      } else if (f) {
-        dragAction.tappedEmptyOnErase = true;
+      } else {
+        const localHit = B.findLocalEraseHit(state.shapes, pt, dragAction.localCache);
+        if (localHit) {
+          let entry = dragAction.localTargets.get(localHit.shapeId);
+          if (!entry) {
+            entry = { faceIds: new Set(), fullShape: false };
+            dragAction.localTargets.set(localHit.shapeId, entry);
+          }
+          if (localHit.fullShape) {
+            entry.fullShape = true;
+            dragAction.localPreviewPaths.set(`${localHit.shapeId}_full`, localHit.pathD);
+          } else {
+            entry.faceIds.add(localHit.faceId);
+            dragAction.localPreviewPaths.set(`${localHit.shapeId}_${localHit.faceId}`, localHit.pathD);
+          }
+          dragAction.localHitPts.push({ x: pt.x, y: pt.y });
+        } else if (f) {
+          dragAction.tappedEmptyOnErase = true;
+        }
       }
     } else if (state.builderMode === 'trim') {
       const e = B.hitTestEdge(arr, pt, screenTol(15));
@@ -1092,9 +1198,9 @@
       const arr = ensureArrangement();
       const prev = dragAction.trail[dragAction.trail.length - 1];
       const stepDist = G.dist(prev, pt);
-      if (stepDist > 2) {
-        // Interpolate fast finger swipes so no narrow region or line is ever skipped!
-        const steps = Math.min(18, Math.ceil(stepDist / 8));
+      if (stepDist > 1.5) {
+        const stepSize = Math.max(1.5, Math.min(4, screenTol(3)));
+        const steps = Math.min(120, Math.ceil(stepDist / stepSize));
         for (let i = 1; i <= steps; i++) {
           const frac = i / steps;
           collectBuilderHit(arr, {
@@ -1322,13 +1428,28 @@
         state.selectedShapeId = null;
         pushHistory();
       } else if (state.builderMode === 'erase') {
+        let changedAny = false;
+        let nextShapes = state.shapes;
         if (act.faceIds.size > 0) {
-          const res = B.applyEraseFaces(state.shapes, arr, Array.from(act.faceIds));
+          const res = B.applyEraseFaces(nextShapes, arr, Array.from(act.faceIds));
           if (res.changed) {
-            state.shapes = res.shapes;
-            state.selectedShapeId = null;
-            pushHistory();
+            nextShapes = res.shapes;
+            changedAny = true;
           }
+        }
+        if (act.localHitPts && act.localHitPts.length > 0) {
+          const resLocal = changedAny
+            ? B.applyLocalEraseAtPoints(nextShapes, act.localHitPts)
+            : B.applyLocalErase(nextShapes, act.localTargets, act.localCache);
+          if (resLocal.changed) {
+            nextShapes = resLocal.shapes;
+            changedAny = true;
+          }
+        }
+        if (changedAny) {
+          state.shapes = nextShapes;
+          state.selectedShapeId = null;
+          pushHistory();
         } else if (act.tappedEmptyOnErase) {
           showToast('هذه مساحة فارغة — لقص الخطوط استخدم ✂️ قص خط');
         }
@@ -1348,9 +1469,16 @@
     renderSnapGuides();
   }
 
+  function onPointerCancel(e) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) pinchState = null;
+    cancelActiveDrag();
+  }
+
   // -------------------- Projects Modal (IndexedDB) --------------------
 
   async function openProjectsModal() {
+    await flushAutoSave();
     dom.modalProjects.classList.remove('hidden');
     await refreshProjectsGrid();
   }
@@ -1380,10 +1508,13 @@
       body.className = 'project-card-body';
 
       const dateStr = p.updatedAt ? new Date(p.updatedAt).toLocaleDateString('ar-EG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-      body.innerHTML = `
-        <div class="project-card-title">${p.name}</div>
-        <div class="project-card-date">${p.shapeCount} عنصر • ${dateStr}</div>
-      `;
+      const titleEl = document.createElement('div');
+      titleEl.className = 'project-card-title';
+      titleEl.textContent = p.name || 'مشروع بدون اسم';
+      const dateEl = document.createElement('div');
+      dateEl.className = 'project-card-date';
+      dateEl.textContent = `${p.shapeCount} عنصر • ${dateStr}`;
+      body.append(titleEl, dateEl);
 
       const actions = document.createElement('div');
       actions.className = 'project-card-actions';
@@ -1520,7 +1651,7 @@
     dom.svg.addEventListener('pointerdown', onPointerDown);
     dom.svg.addEventListener('pointermove', onPointerMove);
     dom.svg.addEventListener('pointerup', onPointerUp);
-    dom.svg.addEventListener('pointercancel', onPointerUp);
+    dom.svg.addEventListener('pointercancel', onPointerCancel);
     dom.svg.addEventListener('wheel', (e) => {
       e.preventDefault();
       zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 0.89);
@@ -1929,6 +2060,11 @@
       S.exportProjectBackup(state.project);
       showToast('تم حفظ النسخة الاحتياطية للمشروع');
     };
+
+    window.addEventListener('pagehide', () => { flushAutoSave(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushAutoSave();
+    });
 
     // Resize & Keyboard shortcuts
     window.addEventListener('resize', () => applyViewport());

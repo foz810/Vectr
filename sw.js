@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vectorcraft-studio-v3';
+const CACHE_NAME = 'vectorcraft-studio-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -47,7 +47,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-First: always pull latest GitHub Pages updates when online; fall back to cache when offline.
+  // Network-First: always fetch newest files from GitHub Pages when online, fall back to cache offline.
   event.respondWith(
     fetch(event.request, { cache: 'no-cache' })
       .then((response) => {

@@ -2,11 +2,11 @@
   'use strict';
 
   const VF = (global.VF = global.VF || {});
-  const WELD_EPS = 0.75;
-  const TJUNC_EPS = 0.75;
-  const DUP_MID_EPS = 1.25;
-  const COINC_TOL = 0.85;
-  const MIN_FACE_AREA = 6.0;
+  const WELD_EPS = 0.35;
+  const TJUNC_EPS = 0.40;
+  const DUP_MID_EPS = 0.35;
+  const COINC_TOL = 0.45;
+  const MIN_FACE_AREA = 1.5;
 
   // -------------------- Analytic Cubic-Line, Coincident-Curve & Bezier-Bezier Intersections --------------------
 
@@ -87,7 +87,7 @@
     if (Math.abs(denom) <= 1e-5 * crossScale) {
       const lenA = Math.sqrt(lenA2);
       const perpDist = Math.abs((b0.x - a0.x) * day - (b0.y - a0.y) * dax) / lenA;
-      if (perpDist <= 0.65) {
+      if (perpDist <= 0.4) {
         const projOnA = (p) => ((p.x - a0.x) * dax + (p.y - a0.y) * day) / lenA2;
         const projOnB = (p) => ((p.x - b0.x) * dbx + (p.y - b0.y) * dby) / lenB2;
         const tb0 = projOnA(b0), tb1 = projOnA(b1);
@@ -137,7 +137,7 @@
         const tc = G.clamp(et, 0, 1);
         const pt = G.evalCubic(c[0], c[1], c[2], c[3], tc);
         const perp = Math.abs(-(pt.x - l0.x) * dy + (pt.y - l0.y) * dx) / scaleN;
-        if (perp <= 0.45) candT.push(tc);
+        if (perp <= 0.35) candT.push(tc);
       }
     }
 
@@ -149,7 +149,7 @@
         const tl = ((pt.x - l0.x) * dx + (pt.y - l0.y) * dy) / len2;
         if (tl >= -1e-4 && tl <= 1 + 1e-4) {
           const tlClamped = G.clamp(tl, 0, 1);
-          if (!hits.some((h) => G.dist(G.evalCubic(c[0], c[1], c[2], c[3], h.ta), pt) < 0.35)) {
+          if (!hits.some((h) => G.dist(G.evalCubic(c[0], c[1], c[2], c[3], h.ta), pt) < 0.25)) {
             hits.push({ ta: tc, tb: tlClamped });
           }
         }
@@ -158,11 +158,6 @@
     return hits;
   }
 
-  /**
-   * Detects when two curved cubics coincide over a shared sub-arc (e.g. a filled merged shape
-   * sitting directly on top of a construction circle/ellipse). Returns ONLY the 2 overlap
-   * boundary split points instead of exploding into thousands of micro-segments.
-   */
   function checkCoincidentCubics(cA, cB, tol = COINC_TOL) {
     const G = VF.Geom;
     const pairs = [];
@@ -196,8 +191,7 @@
     const ptEnd = G.evalCubic(cA[0], cA[1], cA[2], cA[3], end.ta);
     if (G.dist(ptStart, ptEnd) < 1.0) return null;
 
-    // Verify 4 interior points along [start.ta, end.ta] all lie on cB within tol
-    const fracs = [0.2, 0.4, 0.6, 0.8];
+    const fracs = [0.15, 0.35, 0.5, 0.65, 0.85];
     for (const frac of fracs) {
       const tTest = start.ta + (end.ta - start.ta) * frac;
       const pt = G.evalCubic(cA[0], cA[1], cA[2], cA[3], tTest);
@@ -232,13 +226,11 @@
       return intersectCubicWithLine(cA, cB[0], cB[3]);
     }
 
-    // CRITICAL: Check coincident/overlapping curves BEFORE subdividing!
     const coinc = checkCoincidentCubics(cA, cB, COINC_TOL);
     if (coinc !== null) {
       return coinc;
     }
 
-    // Distinct curved cubics: subdivide cleanly down to < 0.35px
     const raw = [];
     const stack = [{ a: cA, ta0: 0, ta1: 1, b: cB, tb0: 0, tb1: 1, depth: 0 }];
     let steps = 0;
@@ -248,12 +240,12 @@
       const cur = stack.pop();
       const bbA = fastControlBBox(cur.a);
       const bbB = fastControlBBox(cur.b);
-      if (!bboxOverlap(bbA, bbB, 0.2)) continue;
+      if (!bboxOverlap(bbA, bbB, 0.15)) continue;
 
       const sizeA = Math.max(bbA.maxX - bbA.minX, bbA.maxY - bbA.minY);
       const sizeB = Math.max(bbB.maxX - bbB.minX, bbB.maxY - bbB.minY);
 
-      if ((sizeA < 0.35 && sizeB < 0.35) || cur.depth >= 18) {
+      if ((sizeA < 0.25 && sizeB < 0.25) || cur.depth >= 18) {
         const hits = intersectLines(cur.a[0], cur.a[3], cur.b[0], cur.b[3]);
         if (hits.length > 0) {
           for (const h of hits) {
@@ -265,7 +257,7 @@
         } else {
           const midA = G.evalCubic(cur.a[0], cur.a[1], cur.a[2], cur.a[3], 0.5);
           const midB = G.evalCubic(cur.b[0], cur.b[1], cur.b[2], cur.b[3], 0.5);
-          if (G.dist(midA, midB) < 0.55) {
+          if (G.dist(midA, midB) < 0.35) {
             raw.push({
               ta: (cur.ta0 + cur.ta1) * 0.5,
               tb: (cur.tb0 + cur.tb1) * 0.5
@@ -295,7 +287,7 @@
     const unique = [];
     for (const r of raw) {
       const pt = G.evalCubic(cA[0], cA[1], cA[2], cA[3], r.ta);
-      if (!unique.some((u) => G.dist(G.evalCubic(cA[0], cA[1], cA[2], cA[3], u.ta), pt) < 0.45)) {
+      if (!unique.some((u) => G.dist(G.evalCubic(cA[0], cA[1], cA[2], cA[3], u.ta), pt) < 0.3)) {
         unique.push(r);
       }
     }
@@ -306,7 +298,7 @@
 
   function createVertexWelder(eps = WELD_EPS) {
     const vertices = [];
-    const cellSize = Math.max(eps * 2, 1.5);
+    const cellSize = Math.max(eps * 2, 1.0);
     const grid = new Map();
 
     const keyOf = (cx, cy) => `${cx},${cy}`;
@@ -349,12 +341,12 @@
     const G = VF.Geom;
     let dx = p1.x - p0.x;
     let dy = p1.y - p0.y;
-    if (dx * dx + dy * dy < 1e-4) {
+    if (dx * dx + dy * dy < 1e-6) {
       const p = G.evalCubic(p0, p1, p2, p3, 0.04);
       dx = p.x - p0.x;
       dy = p.y - p0.y;
     }
-    if (dx * dx + dy * dy < 1e-6) {
+    if (dx * dx + dy * dy < 1e-7) {
       const p = G.evalCubic(p0, p1, p2, p3, 0.15);
       dx = p.x - p0.x;
       dy = p.y - p0.y;
@@ -366,13 +358,13 @@
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
     const ux = dx / len;
     let uy = dy / len;
-    if (Math.abs(uy) < 1e-9) uy = 0;
+    if (Math.abs(uy) < 1e-10) uy = 0;
 
     let angle = Math.atan2(uy, ux);
     if (angle < 0) angle += Math.PI * 2;
-    if (Math.abs(angle - Math.PI * 2) < 1e-9) angle = 0;
+    if (Math.abs(angle - Math.PI * 2) < 1e-10) angle = 0;
 
-    const probe = G.evalCubic(p0, p1, p2, p3, 0.1);
+    const probe = G.evalCubic(p0, p1, p2, p3, 0.08);
     const px = probe.x - p0.x, py = probe.y - p0.y;
     const pLen2 = Math.max(1e-6, px * px + py * py);
     const curv = (ux * py - uy * px) / pLen2;
@@ -380,7 +372,8 @@
   }
 
   function compareOutHalfEdges(a, b) {
-    if (Math.abs(a.angle - b.angle) > 1e-4) return a.angle - b.angle;
+    const diff = a.angle - b.angle;
+    if (Math.abs(diff) > 1e-6) return diff;
     return a.curv - b.curv;
   }
 
@@ -447,6 +440,9 @@
       return { x: (bbox.minX + bbox.maxX) * 0.5, y: (bbox.minY + bbox.maxY) * 0.5 };
     }
 
+    const isInside = (pt) =>
+      G.pointInPolygon(pt, outerPoly) && !holePolys.some((hp) => G.pointInPolygon(pt, hp));
+
     const intersectH = (poly, y) => {
       const xs = [];
       const n = poly.length;
@@ -474,7 +470,7 @@
     let bestPt = null;
     let bestSpan = -1;
 
-    // Horizontal scanlines
+    // Strategy 1: Horizontal scanlines
     for (const frac of fracs) {
       const y = bbox.minY + hBox * frac;
       const xs = intersectH(outerPoly, y);
@@ -487,7 +483,7 @@
         const span = xs[i + 1] - xs[i];
         if (span > bestSpan) {
           const cand = { x: (xs[i] + xs[i + 1]) * 0.5, y };
-          if (G.pointInPolygon(cand, outerPoly) && !holePolys.some((hp) => G.pointInPolygon(cand, hp))) {
+          if (isInside(cand)) {
             bestSpan = span;
             bestPt = cand;
           }
@@ -496,7 +492,7 @@
       if (bestSpan > 6) break;
     }
 
-    // Vertical scanlines fallback for narrow horizontal slits or tilted crescents
+    // Strategy 2: Vertical scanlines
     if (bestSpan < 4) {
       for (const frac of fracs) {
         const x = bbox.minX + wBox * frac;
@@ -510,13 +506,43 @@
           const span = ys[i + 1] - ys[i];
           if (span > bestSpan) {
             const cand = { x, y: (ys[i] + ys[i + 1]) * 0.5 };
-            if (G.pointInPolygon(cand, outerPoly) && !holePolys.some((hp) => G.pointInPolygon(cand, hp))) {
+            if (isInside(cand)) {
               bestSpan = span;
               bestPt = cand;
             }
           }
         }
         if (bestSpan > 6) break;
+      }
+    }
+
+    // Strategy 3: Inward-normal edge offset (handles ultra-thin tilted slivers)
+    if (!bestPt && outerPoly.length >= 3) {
+      const areaSign = polySignedArea(outerPoly) >= 0 ? 1 : -1;
+      const n = outerPoly.length;
+      const edgeCandidates = [];
+      for (let i = 0; i < n; i++) {
+        const a = outerPoly[i];
+        const b = outerPoly[(i + 1) % n];
+        const len = G.dist(a, b);
+        if (len > 0.2) edgeCandidates.push({ a, b, len });
+      }
+      edgeCandidates.sort((u, v) => v.len - u.len);
+      const offsets = [0.8, 1.8, 0.3, 0.1, 0.04];
+      const maxEdges = Math.min(12, edgeCandidates.length);
+      for (let i = 0; i < maxEdges && !bestPt; i++) {
+        const { a, b, len } = edgeCandidates[i];
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const nx = (-(b.y - a.y) / len) * areaSign;
+        const ny = ((b.x - a.x) / len) * areaSign;
+        for (const off of offsets) {
+          const cand = { x: mx + nx * off, y: my + ny * off };
+          if (isInside(cand)) {
+            bestPt = cand;
+            break;
+          }
+        }
       }
     }
 
@@ -535,7 +561,7 @@
     for (const sh of visibleShapes) {
       const segs = G.shapeToSegments(sh);
       for (const s of segs) {
-        if (G.cubicApproxLength(s.p0, s.p1, s.p2, s.p3, 4) < 0.25) continue;
+        if (G.cubicApproxLength(s.p0, s.p1, s.p2, s.p3, 4) < 0.15) continue;
         const straight = G.isSegmentStraight(s.p0, s.p1, s.p2, s.p3, 0.05);
         const p0 = s.p0;
         const p3 = s.p3;
@@ -574,12 +600,12 @@
       }
     }
 
-    // 3) Pairwise Exact Intersections (Line-Line, Analytic Cubic-Line, Coincident-Arc, Cubic-Cubic)
+    // 3) Pairwise Exact Intersections
     for (let i = 0; i < rawSegs.length; i++) {
       const a = rawSegs[i];
       for (let j = i + 1; j < rawSegs.length; j++) {
         const b = rawSegs[j];
-        if (!bboxOverlap(a.bbox, b.bbox, 0.85)) continue;
+        if (!bboxOverlap(a.bbox, b.bbox, 0.5)) continue;
         const hits = findCubicIntersections(a, b);
         for (const h of hits) {
           if (h.ta > 1e-5 && h.ta < 1 - 1e-5) a.splits.push(h.ta);
@@ -588,8 +614,7 @@
       }
     }
 
-    // 4) Pre-weld ALL endpoints and intersection points FIRST, then run global T-Junction splitting
-    //    so that any third curve/line passing through a welded intersection vertex is also split there!
+    // 4) Pre-weld ALL endpoints & intersections FIRST, then run global T-Junction splitting
     const welder = createVertexWelder(WELD_EPS);
     for (const s of rawSegs) {
       for (const t of s.splits) {
@@ -606,7 +631,7 @@
         if (v.x < bb.minX - TJUNC_EPS || v.x > bb.maxX + TJUNC_EPS || v.y < bb.minY - TJUNC_EPS || v.y > bb.maxY + TJUNC_EPS) {
           continue;
         }
-        if (G.dist(v, s.p0) < 0.25 || G.dist(v, s.p3) < 0.25) continue;
+        if (G.dist(v, s.p0) < 0.2 || G.dist(v, s.p3) < 0.2) continue;
         const proj = G.closestPointOnCubic(s.p0, s.p1, s.p2, s.p3, v);
         if (proj.dist <= TJUNC_EPS && proj.t > 1e-4 && proj.t < 1 - 1e-4) {
           s.splits.push(proj.t);
@@ -614,7 +639,7 @@
       }
     }
 
-    // 5) Subdivide segments into atomic sub-cubics & weld vertices (NEVER drop a bridge between u !== v!)
+    // 5) Subdivide into atomic sub-cubics & weld vertices cleanly
     const edges = [];
     const edgeMap = new Map();
     const atomicPieces = [];
@@ -628,7 +653,7 @@
       for (const t of s.splits) {
         if (t <= 1e-6 || t >= 1 - 1e-6) continue;
         const pt = G.evalCubic(s.p0, s.p1, s.p2, s.p3, t);
-        if (G.dist(prevPt, pt) > 0.35 && G.dist(pt, s.p3) > 0.35) {
+        if (G.dist(prevPt, pt) > 0.2 && G.dist(pt, s.p3) > 0.2) {
           cleanT.push(t);
           prevPt = pt;
         }
@@ -642,22 +667,22 @@
         const v = welder.getOrAdd(sub[3].x, sub[3].y);
         const arcLen = G.cubicApproxLength(sub[0], sub[1], sub[2], sub[3], 6);
 
-        // Only skip degenerate self-loops; NEVER skip an edge connecting two distinct vertices u !== v
-        if (u === v && arcLen < 2.0) continue;
+        if (u === v && arcLen < 1.5) continue;
 
         const vu = welder.vertices[u];
         const vv = welder.vertices[v];
         const p0 = { x: vu.x, y: vu.y };
         const p3 = { x: vv.x, y: vv.y };
+        const chord = G.dist(p0, p3);
         let p1, p2;
-        if (s.isStraight) {
+        if (s.isStraight || (u !== v && chord < 3.0 && arcLen < 3.5)) {
           p1 = lerpPt(p0, p3, 1 / 3);
           p2 = lerpPt(p0, p3, 2 / 3);
         } else {
           const dx0 = vu.x - sub[0].x, dy0 = vu.y - sub[0].y;
           const dx3 = vv.x - sub[3].x, dy3 = vv.y - sub[3].y;
-          p1 = { x: sub[1].x + dx0, y: sub[1].y + dy0 };
-          p2 = { x: sub[2].x + dx3, y: sub[2].y + dy3 };
+          p1 = { x: sub[1].x + (2 * dx0 + dx3) / 3, y: sub[1].y + (2 * dy0 + dy3) / 3 };
+          p2 = { x: sub[2].x + (dx0 + 2 * dx3) / 3, y: sub[2].y + (dy0 + 2 * dy3) / 3 };
         }
 
         const mid = G.evalCubic(p0, p1, p2, p3, 0.5);
@@ -718,7 +743,7 @@
       }
     }
 
-    // 6) Build directed half-edges (2 per undirected edge) & sort around each vertex
+    // 6) Build directed half-edges & sort around each vertex
     const halfEdges = [];
     for (const e of edges) {
       const fwdId = halfEdges.length;
@@ -762,7 +787,7 @@
       v.out.sort((aId, bId) => compareOutHalfEdges(halfEdges[aId], halfEdges[bId]));
     }
 
-    // 7) Trace minimal cycles via tight-left turn: next(h) = v.out[(idx(twin) - 1 + len) % len]
+    // 7) Trace minimal cycles via tight-left turn
     const nextMap = new Int32Array(halfEdges.length);
     for (const v of welder.vertices) {
       const len = v.out.length;
@@ -788,7 +813,7 @@
         cur = nextMap[cur];
         guard++;
       }
-      if (cycle.length < 2) continue;
+      if (cycle.length < 1) continue;
 
       const poly = cycleToPoly(cycle, halfEdges);
       if (poly.length < 3) continue;
@@ -908,8 +933,20 @@
 
   function halfEdgeLoopToSubpath(loopHeIds, halfEdges) {
     const G = VF.Geom;
-    const nodes = [];
     const n = loopHeIds.length;
+    if (n === 1) {
+      // Split single-edge closed self-loop at t = 0.5 into a valid 2-node closed subpath
+      const he = halfEdges[loopHeIds[0]];
+      const sp = G.splitCubic(he.p0, he.p1, he.p2, he.p3, 0.5);
+      return {
+        closed: true,
+        nodes: [
+          G.createNode(sp.left[0].x, sp.left[0].y, sp.right[2].x, sp.right[2].y, sp.left[1].x, sp.left[1].y, false),
+          G.createNode(sp.left[3].x, sp.left[3].y, sp.left[2].x, sp.left[2].y, sp.right[1].x, sp.right[1].y, true)
+        ]
+      };
+    }
+    const nodes = [];
     for (let i = 0; i < n; i++) {
       const prevHe = halfEdges[loopHeIds[(i - 1 + n) % n]];
       const curHe = halfEdges[loopHeIds[i]];
@@ -987,7 +1024,7 @@
           let bestDiff = Infinity;
           for (const cid of cands) {
             let diff = twinAngle - arr.halfEdges[cid].angle;
-            while (diff <= 1e-5) diff += Math.PI * 2;
+            while (diff <= 1e-6) diff += Math.PI * 2;
             if (diff < bestDiff) {
               bestDiff = diff;
               bestId = cid;
@@ -998,7 +1035,7 @@
         guard++;
       }
 
-      if (loop.length >= 2) {
+      if (loop.length >= 1) {
         const poly = cycleToPoly(loop, arr.halfEdges);
         const area = polySignedArea(poly);
         if (Math.abs(area) >= MIN_FACE_AREA * 0.5) {
@@ -1046,7 +1083,7 @@
     }));
   }
 
-  // -------------------- Builder Actions: Merge, Erase Region, Trim Segment --------------------
+  // -------------------- Builder Actions: Merge, Erase Region (+ Local Fallback!), Trim Segment --------------------
 
   function applyMergeFaces(shapes, arr, selectedFaceIds, fillColor) {
     if (!selectedFaceIds || selectedFaceIds.length === 0) return shapes;
@@ -1122,6 +1159,90 @@
       }
     }
     return { shapes: nextShapes, changed };
+  }
+
+  function buildLocalShapeArrangement(shapes, targetShape) {
+    const G = VF.Geom;
+    const tbb = G.getShapeBBox(targetShape);
+    const subset = [targetShape];
+    for (const s of shapes) {
+      if (!s.visible || s.id === targetShape.id) continue;
+      const sbb = G.getShapeBBox(s);
+      if (bboxOverlap(tbb, sbb, 2.0)) {
+        subset.push(s);
+      }
+    }
+    return buildArrangement(subset);
+  }
+
+  function findLocalEraseHit(shapes, pt, localCache) {
+    const G = VF.Geom;
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const sh = shapes[i];
+      if (!sh.visible || sh.mode !== 'filled') continue;
+      if (!G.pointInShape(pt, sh)) continue;
+
+      let localArr = localCache.get(sh.id);
+      if (!localArr) {
+        localArr = buildLocalShapeArrangement(shapes, sh);
+        localCache.set(sh.id, localArr);
+      }
+      const f = hitTestFace(localArr, pt);
+      if (f && f.coveringShapeIds.includes(sh.id)) {
+        return { shapeId: sh.id, faceId: f.id, pathD: f.pathD, fullShape: false };
+      }
+      return { shapeId: sh.id, faceId: -1, pathD: G.shapeToPathD(sh), fullShape: true };
+    }
+    return null;
+  }
+
+  function applyLocalErase(shapes, localTargets, localCache) {
+    if (!localTargets || localTargets.size === 0) return { shapes, changed: false };
+    let changed = false;
+    const nextShapes = [];
+
+    for (const sh of shapes) {
+      const entry = localTargets.get(sh.id);
+      if (!entry || !sh.visible || sh.mode !== 'filled') {
+        nextShapes.push(sh);
+        continue;
+      }
+      changed = true;
+      if (entry.fullShape) {
+        continue;
+      }
+      const localArr = localCache.get(sh.id) || buildLocalShapeArrangement(shapes, sh);
+      const covered = localArr.faces.filter((f) => f.coveringShapeIds.includes(sh.id));
+      const keepIds = covered.filter((f) => !entry.faceIds.has(f.id)).map((f) => f.id);
+      if (keepIds.length > 0) {
+        const rebuilt = buildShapesFromFaces(localArr, keepIds, {
+          name: sh.name,
+          fill: sh.fill,
+          stroke: sh.stroke,
+          strokeWidth: sh.strokeWidth
+        });
+        nextShapes.push(...rebuilt);
+      }
+    }
+    return { shapes: nextShapes, changed };
+  }
+
+  function applyLocalEraseAtPoints(shapes, pts) {
+    if (!pts || pts.length === 0) return { shapes, changed: false };
+    const localCache = new Map();
+    const localTargets = new Map();
+    for (const pt of pts) {
+      const hit = findLocalEraseHit(shapes, pt, localCache);
+      if (!hit) continue;
+      let entry = localTargets.get(hit.shapeId);
+      if (!entry) {
+        entry = { faceIds: new Set(), fullShape: false };
+        localTargets.set(hit.shapeId, entry);
+      }
+      if (hit.fullShape) entry.fullShape = true;
+      else entry.faceIds.add(hit.faceId);
+    }
+    return applyLocalErase(shapes, localTargets, localCache);
   }
 
   function piecesToSubpaths(pieces) {
@@ -1233,6 +1354,9 @@
     buildShapesFromFaces,
     applyMergeFaces,
     applyEraseFaces,
+    findLocalEraseHit,
+    applyLocalErase,
+    applyLocalEraseAtPoints,
     applyTrimEdges
   };
 })(window);
